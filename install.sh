@@ -5,7 +5,7 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PKG_DIR="$REPO_DIR/package"
 INSTALL_DIR="${HOME}/.local/share/plasma/plasmoids/com.github.codex.usage"
 
-echo "Installing Codex Usage widget…"
+echo "Installing Codex & Claude Usage widget…"
 echo "  Source:  $PKG_DIR"
 echo "  Target:  $INSTALL_DIR"
 
@@ -27,4 +27,4 @@ echo "To apply changes after editing QML:"
 echo "  systemctl --user restart plasma-plasmashell"
 echo
 echo "To add the widget to your panel/desktop:"
-echo "  Right-click panel → Add Widgets → search 'Codex Usage'"
+echo "  Right-click panel → Add Widgets → search 'Codex & Claude Usage'"

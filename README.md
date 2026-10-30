@@ -1,22 +1,30 @@
-# Codex Usage KDE Widget
+# Codex & Claude Usage KDE Widget
 
-A KDE Plasma 6 widget that displays your [OpenAI Codex](https://github.com/openai/codex) rate-limit usage as a circular ring gauge, similar to the KDE CPU or Memory monitor widgets.
+A KDE Plasma 6 widget that displays your [OpenAI Codex](https://github.com/openai/codex) and/or
+[Claude Code](https://claude.com/claude-code) subscription rate-limit usage as a circular ring gauge,
+similar to the KDE CPU or Memory monitor widgets.
 
 ![Codex Usage Widget](screenshots/Screenshot.png)
 
 ## Features
 
 - Circular ring chart showing current rate-limit window usage with percentage in the center
+- Codex, Claude, or both — with both enabled the popup has a tab per provider, and the panel
+  icon shows either two gauges side by side or nested rings (outer = Codex, inner = Claude)
 - Weekly usage bar
 - Reset countdown timers
-- Credit balance and plan type display
+- Credit balance (Codex), extra usage and per-model weekly limits (Claude), and plan type display
 - Auto-refresh (configurable interval)
 - Color-coded: blue (normal), yellow (>= 80%), red (limit reached)
 - Configurable Codex binary path
 
 ## Prerequisites
 
-You need **Codex** installed and logged in.
+For Codex you need **Codex** installed and logged in.
+
+For Claude you need **Claude Code** logged in with a Claude subscription (Pro/Max) and `curl`.
+The widget reads the OAuth token from `~/.claude/.credentials.json` (or `$CLAUDE_CONFIG_DIR`).
+If the token has expired, running `claude` once refreshes it.
 
 If codex is not on your `PATH` (e.g. managed by an editor like Zed), you can set its path in settings.
 
@@ -50,7 +58,7 @@ systemctl --user restart plasma-plasmashell
 
 1. Right-click your panel or desktop
 2. Select **Add Widgets**
-3. Search for **Codex Usage**
+3. Search for **Codex & Claude Usage**
 4. Drag it to your panel or desktop
 
 ### Test in a window
@@ -63,7 +71,11 @@ plasmawindowed com.github.codex.usage
 
 Right-click the widget and select **Configure** to change:
 
-- **Refresh interval** — how often to poll Codex for usage data (default: 300 seconds / 5 minutes)
+- **Refresh interval** — how often to poll for usage data (default: 300 seconds / 5 minutes)
+- **Show** — enable Codex, Claude, or both
+- **Panel icon** — with both enabled: two gauges side by side, or nested rings in a single icon
+  (the center then shows the higher of the two)
+- **Claude credentials** — path to Claude Code's `.credentials.json` (default: empty = `~/.claude/.credentials.json`)
 - **Codex binary path** — full path to the codex executable (default: empty = auto-detect from `PATH`)
 
 If codex is installed at a custom location (e.g. via Zed's npx cache):
@@ -85,17 +97,30 @@ Right-click the widget and select **Refresh Now**.
 
 ## How it works
 
-The widget runs the bundled script `contents/scripts/codex_usage.bash` via Plasma's
-`executable` data engine. The script:
+The widget runs the bundled scripts via Plasma's `executable` data engine.
+
+### Codex
+
+`contents/scripts/codex_usage.bash`:
 
 1. Starts `codex app-server --listen stdio://` as a coprocess
 2. Sends the JSON-RPC handshake (`initialize` / `initialized`)
 3. Calls `account/rateLimits/read`
-4. Extracts the relevant fields and outputs compact JSON to stdout
+4. Prints the raw JSON-RPC response to stdout
 
-The QML widget parses that JSON and renders the circular gauge.
+### Claude
 
-### JSON output format
+`contents/scripts/claude_usage.bash`:
+
+1. Reads the OAuth access token from Claude Code's `.credentials.json`
+2. Calls `https://api.anthropic.com/api/oauth/usage` (the same endpoint Claude Code's `/usage` uses)
+3. Prints `{"subscription_type": …, "rate_limit_tier": …, "usage": <response>}` to stdout
+
+The 5-hour window becomes the primary gauge and the 7-day window the secondary bar.
+
+### Normalized format
+
+The QML widget parses each script's output into the same shape and renders it:
 
 ```json
 {
@@ -125,19 +150,23 @@ package/
     │   └── main.xml                      # Config schema (refreshInterval, codexBinaryPath)
     ├── scripts/
     │   ├── codex_usage.bash              # Fetches usage from codex app-server
-    │   └── codex_usage_mock.bash         # Mock data for offline testing
+    │   ├── codex_usage_mock.bash         # Mock data for offline testing
+    │   ├── claude_usage.bash             # Fetches usage from the Claude OAuth usage API
+    │   └── claude_usage_mock.bash        # Mock data for offline testing
     └── ui/
-        ├── main.qml                      # Main widget (data fetching, state)
+        ├── main.qml                      # Main widget (data fetching, parsing)
+        ├── ProviderState.qml             # Per-provider usage state
         ├── CircularGauge.qml             # Reusable ring gauge component
         ├── CompactRep.qml                # Panel compact representation
-        ├── FullRep.qml                   # Expanded/desktop representation
+        ├── FullRep.qml                   # Expanded representation (provider tabs)
+        ├── ProviderView.qml              # Usage view for one provider
         └── configGeneral.qml             # Config UI
 ```
 
-### Testing without Codex installed
+### Testing without Codex or Claude installed
 
-A mock script is bundled. To use it temporarily, edit `main.qml` and change
-`codex_usage.bash` to `codex_usage_mock.bash` in the `scriptPath` property.
+Mock scripts are bundled. To use them temporarily, edit `main.qml` and change
+`codex_usage.bash` / `claude_usage.bash` to `codex_usage_mock.bash` / `claude_usage_mock.bash`.
 
 ### Reload after changes
 
@@ -156,8 +185,9 @@ plasmawindowed com.github.codex.usage
 
 ## Troubleshooting
 
-**Widget shows "!!"** — The script failed to run. Check that `codex` is
-available and that you've run `codex login`. You can debug by running
+**Widget shows "!!"** — The script failed to run; open the widget to see the error.
+For Claude, check that `claude` is logged in (run it once to refresh an expired token).
+For Codex, check that `codex` is available and that you've run `codex login`. You can debug by running
 the script manually:
 
 ```bash

@@ -9,35 +9,69 @@ import org.kde.kirigami as Kirigami
 PlasmoidItem {
     id: root
 
-    property var usageData: null
-    property string errorString: ""
-    property bool loading: false
+    ProviderState {
+        id: codex
+        key: "codex"
+        title: i18n("Codex")
+        active: plasmoid.configuration.showCodex || !plasmoid.configuration.showClaude
+        command: root.codexCommand
+        parser: root.codexUsageFromResponse
+        onActiveChanged: if (active) root.refreshProvider(codex)
+    }
 
-    readonly property int primaryUsed: usageData ? (usageData.primary_used_percent ?? 0) : 0
-    readonly property int secondaryUsed: usageData ? (usageData.secondary_used_percent ?? 0) : 0
-    readonly property bool rateLimitReached: usageData ? (usageData.rate_limit_reached !== null && usageData.rate_limit_reached !== undefined) : false
-    readonly property string planType: usageData ? (usageData.plan_type ?? "") : ""
+    ProviderState {
+        id: claude
+        key: "claude"
+        title: i18n("Claude")
+        active: plasmoid.configuration.showClaude
+        command: root.claudeCommand
+        parser: root.claudeUsageFromResponse
+        onActiveChanged: if (active) root.refreshProvider(claude)
+    }
 
-    readonly property color primaryColor: rateLimitReached ? Kirigami.Theme.negativeTextColor :
-                                       primaryUsed >= 80 ? Kirigami.Theme.neutralTextColor :
-                                       Kirigami.Theme.highlightColor
-    readonly property color secondaryColor: Kirigami.Theme.positiveTextColor
+    readonly property var providers: [codex, claude].filter(p => p.active)
+    // Provider shown in the expanded view; switched by its tab bar.
+    property string currentKey: providers[0].key
+    readonly property var currentProvider: providers.find(p => p.key === currentKey) ?? providers[0]
 
-    Plasmoid.title: i18n("Codex Usage")
+    function severityColor(severity) {
+        return severity === 2 ? Kirigami.Theme.negativeTextColor :
+               severity === 1 ? Kirigami.Theme.neutralTextColor :
+               Kirigami.Theme.highlightColor
+    }
+
+    function providerSummary(p) {
+        if (p.errorString !== "") return i18n("%1: error", p.title)
+        if (!p.usageData) return i18n("%1: —", p.title)
+        return i18n("%1: %2% (weekly %3%)", p.title, p.primaryUsed, p.secondaryUsed)
+    }
+
+    Plasmoid.title: i18n("AI Usage")
     Plasmoid.icon: "view-statistics"
-    toolTipMainText: usageData ? i18n("Codex: %1%", primaryUsed) : i18n("Codex Usage")
-    toolTipSubText: usageData ? i18n("Weekly: %1%\nPlan: %2", secondaryUsed, planType) : ""
+    toolTipMainText: providers.length === 1 ? providerSummary(providers[0]) : i18n("AI Usage")
+    toolTipSubText: providers.length === 1
+                    ? (providers[0].planType ? i18n("Plan: %1", providers[0].planType) : "")
+                    : providers.map(providerSummary).join("\n")
 
-    readonly property string scriptPath: {
-        var url = Qt.resolvedUrl("../scripts/codex_usage.bash")
+    function scriptPath(name) {
+        var url = Qt.resolvedUrl("../scripts/" + name)
         return url.toString().replace("file://", "")
     }
 
-    readonly property string fullCommand: {
+    readonly property string codexCommand: {
         var path = plasmoid.configuration.codexBinaryPath || ""
-        var cmd = "bash " + scriptPath
+        var cmd = "bash " + scriptPath("codex_usage.bash")
         if (path) {
             cmd = "CODEX_BIN=" + shellQuote(path) + " " + cmd
+        }
+        return cmd
+    }
+
+    readonly property string claudeCommand: {
+        var path = plasmoid.configuration.claudeCredentialsPath || ""
+        var cmd = "bash " + scriptPath("claude_usage.bash")
+        if (path) {
+            cmd = "CLAUDE_CREDENTIALS=" + shellQuote(path) + " " + cmd
         }
         return cmd
     }
@@ -46,7 +80,7 @@ PlasmoidItem {
         return "'" + s.replace(/'/g, "'\\''") + "'"
     }
 
-    function usageFromResponse(response) {
+    function codexUsageFromResponse(response) {
         if (response.error) {
             throw new Error(response.error.message || i18n("Codex App Server returned an error."))
         }
@@ -74,26 +108,72 @@ PlasmoidItem {
         }
     }
 
+    function isoToUnix(iso) {
+        if (!iso) return null
+        // Drop the microseconds, which Date.parse doesn't accept.
+        var ms = Date.parse(iso.replace(/\.\d+/, ""))
+        return isNaN(ms) ? null : Math.floor(ms / 1000)
+    }
+
+    function claudeUsageFromResponse(response) {
+        var usage = response.usage
+        if (!usage) {
+            throw new Error(i18n("No rate-limit information was returned."))
+        }
+
+        var windows = [
+            { limit: usage.five_hour, minutes: 300 },
+            { limit: usage.seven_day, minutes: 10080 }
+        ].filter(w => w.limit)
+        if (windows.length === 0) {
+            throw new Error(i18n("No rate-limit information was returned."))
+        }
+        var primary = windows[0]
+        var secondary = windows[1] ?? { limit: null, minutes: 0 }
+
+        var reached = windows.some(w => w.limit.utilization >= 100 || w.limit.locked_reason)
+
+        var scoped = [
+            { key: "seven_day_opus", name: i18n("Weekly Opus") },
+            { key: "seven_day_sonnet", name: i18n("Weekly Sonnet") }
+        ]
+        var extraLimits = scoped.filter(s => usage[s.key]).map(s => ({
+            name: s.name,
+            used_percent: Math.round(usage[s.key].utilization),
+            resets_at: isoToUnix(usage[s.key].resets_at)
+        }))
+
+        var extra = usage.extra_usage
+        var scale = extra ? Math.pow(10, extra.decimal_places ?? 2) : 1
+        var tier = /(\d+x)$/.exec(response.rate_limit_tier || "")
+
+        return {
+            primary_used_percent: primary.limit.utilization,
+            primary_window_minutes: primary.minutes,
+            primary_resets_at: isoToUnix(primary.limit.resets_at),
+            secondary_used_percent: secondary.limit ? secondary.limit.utilization : 0,
+            secondary_window_minutes: secondary.minutes,
+            secondary_resets_at: secondary.limit ? isoToUnix(secondary.limit.resets_at) : null,
+            plan_type: (response.subscription_type || "") + (tier ? " " + tier[1] : ""),
+            rate_limit_reached: reached ? "rate_limit_reached" : null,
+            extra_limits: extraLimits,
+            extra_usage: extra && extra.is_enabled ? {
+                used: (extra.used_credits ?? 0) / scale,
+                limit: extra.monthly_limit !== null ? extra.monthly_limit / scale : null,
+                currency: extra.currency || ""
+            } : null
+        }
+    }
+
     Plasma5Support.DataSource {
         id: executable
         engine: "executable"
         connectedSources: []
 
         onNewData: (sourceName, data) => {
-            var exitCode = data["exit code"]
-            var stdout = data["stdout"]
-            var stderr = data["stderr"]
-            root.loading = false
-            if (parseInt(exitCode) !== 0) {
-                root.errorString = stderr.trim() || i18n("Failed to fetch Codex usage (exit code %1).", exitCode)
-                root.usageData = null
-            } else {
-                try {
-                    root.usageData = root.usageFromResponse(JSON.parse(stdout))
-                    root.errorString = ""
-                } catch (e) {
-                    root.errorString = i18n("Failed to parse Codex usage response.")
-                    root.usageData = null
+            for (var p of [codex, claude]) {
+                if (p.command === sourceName) {
+                    p.handleResult(data["exit code"], data["stdout"], data["stderr"])
                 }
             }
             disconnectSource(sourceName)
@@ -104,9 +184,13 @@ PlasmoidItem {
         }
     }
 
+    function refreshProvider(p) {
+        p.loading = true
+        executable.exec(p.command)
+    }
+
     function refresh() {
-        root.loading = true
-        executable.exec(fullCommand)
+        providers.forEach(refreshProvider)
     }
 
     Timer {

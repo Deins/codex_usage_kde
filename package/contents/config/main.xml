@@ -9,8 +9,24 @@
             <label>Refresh interval in seconds</label>
             <default>300</default>
         </entry>
+        <entry name="showCodex" type="Bool">
+            <label>Show Codex usage</label>
+            <default>true</default>
+        </entry>
+        <entry name="showClaude" type="Bool">
+            <label>Show Claude usage</label>
+            <default>false</default>
+        </entry>
+        <entry name="compactLayout" type="Int">
+            <label>Panel layout when both are shown: 0 = side by side, 1 = nested rings</label>
+            <default>0</default>
+        </entry>
         <entry name="codexBinaryPath" type="String">
             <label>Path to the codex binary (empty = auto-detect from PATH)</label>
+            <default></default>
+        </entry>
+        <entry name="claudeCredentialsPath" type="String">
+            <label>Path to Claude Code's .credentials.json (empty = ~/.claude/.credentials.json)</label>
             <default></default>
         </entry>
         <entry name="creditRate" type="Double">

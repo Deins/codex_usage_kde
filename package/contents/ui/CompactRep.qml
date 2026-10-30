@@ -1,49 +1,130 @@
 import QtQuick
 import QtQuick.Layouts
 
+import org.kde.plasma.plasmoid
+import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.components as PlasmaComponents
 import org.kde.kirigami as Kirigami
 
 Item {
     id: compactRoot
 
+    readonly property bool vertical: Plasmoid.formFactor === PlasmaCore.Types.Vertical
+    // With both providers enabled, either show one gauge per provider next to
+    // each other, or nest them as concentric rings (outer = Codex, inner = Claude).
+    readonly property bool nested: plasmoid.configuration.compactLayout === 1
+    readonly property int gaugeCount: nested ? 1 : root.providers.length
+    readonly property real side: vertical ? width : height
+
     // Match the KDE CPU monitor's square pie-chart face in a panel.
-    Layout.fillHeight: true
-    Layout.preferredWidth: height
-    Layout.minimumWidth: height
-    Layout.maximumWidth: height
+    Layout.fillHeight: !vertical
+    Layout.fillWidth: vertical
+    Layout.preferredWidth: vertical ? -1 : side * gaugeCount + spacing * (gaugeCount - 1)
+    Layout.minimumWidth: Layout.preferredWidth
+    Layout.maximumWidth: Layout.preferredWidth
+    Layout.preferredHeight: vertical ? side * gaugeCount + spacing * (gaugeCount - 1) : -1
+    Layout.minimumHeight: Layout.preferredHeight
+    Layout.maximumHeight: Layout.preferredHeight
 
-    CircularGauge {
-        id: gauge
-        anchors.fill: parent
-        value: root.primaryUsed / 100
-        gaugeColor: root.primaryColor
-        // These are the values used by KDE's CPU pie-chart face.
-        arcWidth: Kirigami.Units.smallSpacing
-        trackColor: Kirigami.ColorUtils.linearInterpolation(
-                        Kirigami.Theme.backgroundColor,
-                        Kirigami.Theme.textColor,
-                        0.1)
-    }
+    readonly property real spacing: Kirigami.Units.smallSpacing
+    readonly property color trackColor: Kirigami.ColorUtils.linearInterpolation(
+                                            Kirigami.Theme.backgroundColor,
+                                            Kirigami.Theme.textColor,
+                                            0.1)
 
-    PlasmaComponents.Label {
-        anchors.centerIn: parent
-        text: {
-            if (root.loading) return "…"
-            if (root.errorString !== "") return "!!"
-            if (!root.usageData) return "—"
-            return root.primaryUsed + "%"
+    function toggle(provider) {
+        if (root.expanded && root.currentProvider === provider) {
+            root.expanded = false
+        } else {
+            root.currentKey = provider.key
+            root.expanded = true
         }
-        color: Kirigami.Theme.textColor
-        font: Kirigami.Theme.defaultFont
-        horizontalAlignment: Text.AlignHCenter
-        verticalAlignment: Text.AlignVCenter
-        fontSizeMode: Text.HorizontalFit
-        minimumPointSize: Kirigami.Theme.smallFont.pointSize * 0.8
     }
 
-    MouseArea {
-        anchors.fill: compactRoot
-        onClicked: root.expanded = !root.expanded
+    Grid {
+        anchors.fill: parent
+        visible: !compactRoot.nested
+        columns: compactRoot.vertical ? 1 : compactRoot.gaugeCount
+        spacing: compactRoot.spacing
+
+        Repeater {
+            model: compactRoot.nested ? [] : root.providers
+
+            Item {
+                id: cell
+                required property var modelData
+                width: compactRoot.side
+                height: compactRoot.side
+
+                CircularGauge {
+                    anchors.fill: parent
+                    value: cell.modelData.primaryUsed / 100
+                    gaugeColor: root.severityColor(cell.modelData.severity)
+                    // These are the values used by KDE's CPU pie-chart face.
+                    arcWidth: Kirigami.Units.smallSpacing
+                    trackColor: compactRoot.trackColor
+                }
+
+                PlasmaComponents.Label {
+                    anchors.centerIn: parent
+                    text: cell.modelData.gaugeText
+                    color: Kirigami.Theme.textColor
+                    font: Kirigami.Theme.defaultFont
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPointSize: Kirigami.Theme.smallFont.pointSize * 0.8
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: compactRoot.toggle(cell.modelData)
+                }
+            }
+        }
+    }
+
+    Item {
+        id: nestedFace
+        anchors.fill: parent
+        visible: compactRoot.nested
+
+        readonly property real arcWidth: Kirigami.Units.smallSpacing
+        // The most constrained provider is shown in the center.
+        readonly property var busiest: root.providers.reduce(
+            (a, b) => (b.usageData && (!a.usageData || b.primaryUsed > a.primaryUsed)) ? b : a)
+
+        Repeater {
+            model: compactRoot.nested ? root.providers : []
+
+            CircularGauge {
+                required property var modelData
+                required property int index
+                anchors.centerIn: parent
+                width: compactRoot.side - index * nestedFace.arcWidth * 4
+                height: width
+                value: modelData.primaryUsed / 100
+                gaugeColor: root.severityColor(modelData.severity)
+                arcWidth: nestedFace.arcWidth
+                trackColor: compactRoot.trackColor
+            }
+        }
+
+        PlasmaComponents.Label {
+            anchors.centerIn: parent
+            width: compactRoot.side - nestedFace.arcWidth * (root.providers.length * 4)
+            text: nestedFace.busiest.gaugeText
+            color: Kirigami.Theme.textColor
+            font: Kirigami.Theme.defaultFont
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            fontSizeMode: Text.HorizontalFit
+            minimumPointSize: Kirigami.Theme.smallFont.pointSize * 0.8
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            onClicked: root.expanded = !root.expanded
+        }
     }
 }
