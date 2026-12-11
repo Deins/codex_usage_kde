@@ -9,11 +9,15 @@ import org.kde.plasma.components as PlasmaComponents
 KCM.SimpleKCM {
     property alias cfg_refreshInterval: intervalSpin.value
     property alias cfg_showCodex: codexCheck.checked
+    property alias cfg_showGemini: geminiCheck.checked
     property alias cfg_showClaude: claudeCheck.checked
     property alias cfg_compactLayout: layoutCombo.currentIndex
     property alias cfg_codexBinaryPath: codexPathField.text
     property alias cfg_claudeCredentialsPath: claudeCredentialsField.text
+    property alias cfg_antigravityPort: antigravityPortField.value
+    property alias cfg_antigravityTokenPath: antigravityTokenField.text
     property alias cfg_creditRate: creditRateField.text
+    property alias cfg_antigravityCreditRate: antigravityCreditRateField.text
     property alias cfg_currencySymbol: currencyField.text
 
     Kirigami.FormLayout {
@@ -30,25 +34,31 @@ KCM.SimpleKCM {
             Kirigami.FormData.label: i18n("Show:")
             text: i18n("Codex")
             // At least one provider has to stay enabled.
-            enabled: claudeCheck.checked
+            enabled: claudeCheck.checked || geminiCheck.checked
         }
 
         Controls.CheckBox {
             id: claudeCheck
             text: i18n("Claude")
-            enabled: codexCheck.checked
+            enabled: codexCheck.checked || geminiCheck.checked
+        }
+
+        Controls.CheckBox {
+            id: geminiCheck
+            text: i18n("Gemini / Antigravity")
+            enabled: codexCheck.checked || claudeCheck.checked
         }
 
         Controls.ComboBox {
             id: layoutCombo
             Kirigami.FormData.label: i18n("Panel icon:")
-            enabled: codexCheck.checked && claudeCheck.checked
+            enabled: Number(codexCheck.checked) + Number(claudeCheck.checked) + Number(geminiCheck.checked) > 1
             model: [i18n("Side by side"), i18n("Nested rings")]
         }
 
         PlasmaComponents.Label {
             Kirigami.FormData.label: ""
-            text: i18n("How the panel icon shows both providers. Nested rings: outer ring is Codex, inner ring is Claude, and the center shows the higher usage.")
+            text: i18n("How the panel icon shows enabled providers. Nested rings run from outer to inner in this order: Codex, Claude, Gemini / Antigravity. The center shows the highest usage.")
             font.pointSize: Kirigami.Theme.smallFont.pointSize
             color: Kirigami.Theme.disabledTextColor
             wrapMode: Text.Wrap
@@ -90,6 +100,51 @@ KCM.SimpleKCM {
             Layout.fillWidth: true
         }
 
+        PlasmaComponents.Label {
+            Kirigami.FormData.label: i18n("Antigravity:")
+            text: i18n("Open the Antigravity application and sign in. Its running quota service is detected automatically, including installations outside PATH. Current versions publish connection details in ~/.gemini/antigravity/daemon.")
+            font.pointSize: Kirigami.Theme.smallFont.pointSize
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+        }
+
+        Controls.CheckBox {
+            id: manualAntigravityCheck
+            text: i18n("Override Antigravity connection (advanced)")
+            checked: antigravityPortField.value !== 0 || antigravityTokenField.text !== ""
+            onToggled: {
+                if (!checked) {
+                    antigravityPortField.value = 0
+                    antigravityTokenField.text = ""
+                }
+            }
+        }
+
+        PlasmaComponents.SpinBox {
+            id: antigravityPortField
+            visible: manualAntigravityCheck.checked
+            Kirigami.FormData.label: i18n("Antigravity server port:")
+            from: 0
+            to: 65535
+        }
+
+        PlasmaComponents.TextField {
+            id: antigravityTokenField
+            visible: manualAntigravityCheck.checked
+            Kirigami.FormData.label: i18n("Antigravity CSRF token file:")
+            placeholderText: i18n("auto-detect (leave empty)")
+        }
+
+        PlasmaComponents.Label {
+            Kirigami.FormData.label: ""
+            visible: manualAntigravityCheck.checked
+            text: i18n("Use 0 for automatic port detection. To connect manually, enter the local language server's listening port and a file containing its --csrf_token value. The server must be running on this computer. Port and token can change when Antigravity restarts.")
+            font.pointSize: Kirigami.Theme.smallFont.pointSize
+            color: Kirigami.Theme.disabledTextColor
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+        }
+
         Kirigami.Separator {
             Kirigami.FormData.label: ""
             Kirigami.FormData.isSection: true
@@ -105,6 +160,22 @@ KCM.SimpleKCM {
         PlasmaComponents.Label {
             Kirigami.FormData.label: ""
             text: i18n("Conversion rate: 1 credit = N in your currency. Default: 0.04 (500 credits ≈ €20).")
+            font.pointSize: Kirigami.Theme.smallFont.pointSize
+            color: Kirigami.Theme.disabledTextColor
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+        }
+
+        PlasmaComponents.TextField {
+            id: antigravityCreditRateField
+            Kirigami.FormData.label: i18n("Antigravity credit rate:")
+            placeholderText: "0.011196"
+            validator: DoubleValidator { bottom: 0; top: 1000; decimals: 6; notation: DoubleValidator.StandardNotation }
+        }
+
+        PlasmaComponents.Label {
+            Kirigami.FormData.label: ""
+            text: i18n("Value of 1 Antigravity AI credit in your currency. Enter your purchase price divided by the number of credits. Default: 0.011196 (2,500 credits = €27.99). Set to 0 to show credits without a money estimate. Uses the currency symbol below.")
             font.pointSize: Kirigami.Theme.smallFont.pointSize
             color: Kirigami.Theme.disabledTextColor
             wrapMode: Text.Wrap

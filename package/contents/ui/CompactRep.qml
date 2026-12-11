@@ -10,8 +10,7 @@ Item {
     id: compactRoot
 
     readonly property bool vertical: Plasmoid.formFactor === PlasmaCore.Types.Vertical
-    // With both providers enabled, either show one gauge per provider next to
-    // each other, or nest them as concentric rings (outer = Codex, inner = Claude).
+    // Show one gauge per enabled provider, or nest them in provider order.
     readonly property bool nested: plasmoid.configuration.compactLayout === 1
     readonly property int gaugeCount: nested ? 1 : root.providers.length
     readonly property real side: vertical ? width : height
@@ -89,7 +88,7 @@ Item {
         anchors.fill: parent
         visible: compactRoot.nested
 
-        readonly property real arcWidth: Kirigami.Units.smallSpacing
+        readonly property real arcWidth: Math.min(Kirigami.Units.smallSpacing, compactRoot.side / (root.providers.length * 4 + 2))
         // The most constrained provider is shown in the center.
         readonly property var busiest: root.providers.reduce(
             (a, b) => (b.usageData && (!a.usageData || b.primaryUsed > a.primaryUsed)) ? b : a)
@@ -101,7 +100,7 @@ Item {
                 required property var modelData
                 required property int index
                 anchors.centerIn: parent
-                width: compactRoot.side - index * nestedFace.arcWidth * 4
+                width: Math.max(nestedFace.arcWidth * 2, compactRoot.side - index * (nestedFace.arcWidth + 1) * 2)
                 height: width
                 value: modelData.primaryUsed / 100
                 gaugeColor: root.severityColor(modelData.severity)
@@ -112,7 +111,7 @@ Item {
 
         PlasmaComponents.Label {
             anchors.centerIn: parent
-            width: compactRoot.side - nestedFace.arcWidth * (root.providers.length * 4)
+            width: Math.max(1, compactRoot.side - root.providers.length * (nestedFace.arcWidth + 1) * 2)
             text: nestedFace.busiest.gaugeText
             color: Kirigami.Theme.textColor
             font: Kirigami.Theme.defaultFont

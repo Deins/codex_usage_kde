@@ -13,7 +13,7 @@ PlasmoidItem {
         id: codex
         key: "codex"
         title: i18n("Codex")
-        active: plasmoid.configuration.showCodex || !plasmoid.configuration.showClaude
+        active: plasmoid.configuration.showCodex || (!plasmoid.configuration.showClaude && !plasmoid.configuration.showGemini)
         command: root.codexCommand
         parser: root.codexUsageFromResponse
         onActiveChanged: if (active) root.refreshProvider(codex)
@@ -29,7 +29,24 @@ PlasmoidItem {
         onActiveChanged: if (active) root.refreshProvider(claude)
     }
 
-    readonly property var providers: [codex, claude].filter(p => p.active)
+    ProviderState {
+        id: gemini
+        key: "gemini"
+        title: i18n("Gemini / Antigravity")
+        active: plasmoid.configuration.showGemini
+        command: {
+            var cmd = "python3 " + root.shellQuote(root.scriptPath("gemini_usage.py"))
+            var port = plasmoid.configuration.antigravityPort || 0
+            var tokenPath = plasmoid.configuration.antigravityTokenPath || ""
+            if (port) cmd += " --port " + port
+            if (tokenPath) cmd += " --token-file " + root.shellQuote(tokenPath)
+            return cmd
+        }
+        parser: root.geminiUsageFromResponse
+        onActiveChanged: if (active) root.refreshProvider(gemini)
+    }
+
+    readonly property var providers: [codex, claude, gemini].filter(p => p.active)
     // Provider shown in the expanded view; switched by its tab bar.
     property string currentKey: providers[0].key
     readonly property var currentProvider: providers.find(p => p.key === currentKey) ?? providers[0]
@@ -43,6 +60,7 @@ PlasmoidItem {
     function providerSummary(p) {
         if (p.errorString !== "") return i18n("%1: error", p.title)
         if (!p.usageData) return i18n("%1: —", p.title)
+        if (p.key === "gemini") return i18n("%1: %2%", p.title, p.primaryUsed)
         return i18n("%1: %2% (weekly %3%)", p.title, p.primaryUsed, p.secondaryUsed)
     }
 
@@ -165,13 +183,75 @@ PlasmoidItem {
         }
     }
 
+    function geminiUsageFromResponse(response) {
+        // AI credits are distinct from legacy prompt/flow credit counters.
+        var tier = (response.userStatus || {}).userTier || {}
+        var aiCredit = (tier.availableCredits || []).find(c => c.creditType === "GOOGLE_ONE_AI")
+        var creditBalance = aiCredit && aiCredit.creditAmount !== null && aiCredit.creditAmount !== undefined
+                            && String(aiCredit.creditAmount).trim() !== "" ? Number(aiCredit.creditAmount) : NaN
+        var credits = isFinite(creditBalance) && creditBalance >= 0 ? creditBalance : null
+        // The summary is authoritative: effort variants share group buckets.
+        if (response.quotaSummary) {
+            var groups = (response.quotaSummary.groups || []).map(g => ({
+                name: g.displayName,
+                buckets: (g.buckets || []).filter(b =>
+                    typeof b.remainingFraction === "number" && isFinite(b.remainingFraction)).map(b => ({
+                    name: b.window === "weekly" ? i18n("Weekly limit") :
+                          b.window === "5h" ? i18n("5h limit") : b.displayName,
+                    window: b.window,
+                    remaining_percent: Math.round(Math.max(0, Math.min(1, b.remainingFraction)) * 100),
+                    used_percent: Math.max(0, Math.min(100, (1 - b.remainingFraction) * 100)),
+                    resets_at: isoToUnix(b.resetTime),
+                    disabled: b.disabled || false
+                }))
+            })).filter(g => g.buckets.length)
+            var buckets = [].concat.apply([], groups.map(g => g.buckets))
+            if (!buckets.length) throw new Error(i18n("No quota buckets were returned by Antigravity."))
+            var active = buckets.filter(b => !b.disabled)
+            var primary = (active.length ? active : buckets).reduce((a, b) => b.used_percent > a.used_percent ? b : a)
+            return {
+                primary_used_percent: primary.used_percent,
+                primary_label: primary.name,
+                primary_window_minutes: 0,
+                primary_resets_at: primary.resets_at,
+                secondary_window_minutes: 0,
+                rate_limit_reached: active.some(b => b.used_percent >= 100) ? "rate_limit_reached" : null,
+                quota_groups: groups,
+                credits_balance: credits,
+                plan_type: tier.name || ""
+            }
+        }
+        var status = response.userStatus || {}
+        var configs = status.cascadeModelConfigData
+        var models = (configs ? configs.clientModelConfigs || [] : []).filter(
+            m => m.quotaInfo && typeof (m.quotaInfo.remainingFraction ?? 0) === "number"
+                 && isFinite(m.quotaInfo.remainingFraction ?? 0))
+        if (!models.length) throw new Error(i18n("No model quota information was returned by Antigravity."))
+        var limits = models.map(m => ({
+            name: m.label || m.modelOrAlias || i18n("Model"),
+            used_percent: Math.max(0, Math.min(100, (1 - (m.quotaInfo.remainingFraction ?? 0)) * 100)),
+            resets_at: isoToUnix(m.quotaInfo.resetTime)
+        })).sort((a, b) => b.used_percent - a.used_percent)
+        return {
+            primary_used_percent: limits[0].used_percent,
+            primary_label: limits[0].name,
+            primary_window_minutes: 0,
+            primary_resets_at: limits[0].resets_at,
+            secondary_window_minutes: 0,
+            plan_type: status.userTier ? status.userTier.name || "" : "",
+            rate_limit_reached: limits[0].used_percent >= 100 ? "rate_limit_reached" : null,
+            extra_limits: limits.slice(1),
+            credits_balance: credits
+        }
+    }
+
     Plasma5Support.DataSource {
         id: executable
         engine: "executable"
         connectedSources: []
 
         onNewData: (sourceName, data) => {
-            for (var p of [codex, claude]) {
+            for (var p of [codex, claude, gemini]) {
                 if (p.command === sourceName) {
                     p.handleResult(data["exit code"], data["stdout"], data["stderr"])
                 }

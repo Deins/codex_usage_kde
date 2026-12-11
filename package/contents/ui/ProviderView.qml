@@ -81,18 +81,15 @@ Item {
     }
 
     function fmtCredits(raw) {
-        if (!raw) return "—"
+        if (raw === null || raw === undefined || raw === "") return "—"
         var val = parseFloat(raw)
         if (isNaN(val)) return "—"
-        var rate = parseFloat(plasmoid.configuration.creditRate) || 0
+        var rate = parseFloat(provider.key === "gemini" ? plasmoid.configuration.antigravityCreditRate
+                                                        : plasmoid.configuration.creditRate) || 0
+        if (provider.key === "gemini" && rate <= 0) return val.toFixed(0)
         var converted = val * rate
         var sym = plasmoid.configuration.currencySymbol || "€"
-        return i18n("%1  (~%2%3)", val.toFixed(1), sym, converted.toFixed(1))
-    }
-
-    function extraLimit(i) {
-        var limits = provider.usageData ? provider.usageData.extra_limits : null
-        return limits && limits.length > i ? limits[i] : null
+        return i18n("%1  (~%2%3)", val.toFixed(0), sym, converted.toFixed(1))
     }
 
     function fmtExtraUsage(extra) {
@@ -154,7 +151,7 @@ Item {
                         PlasmaComponents.Label {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: provider.usageData
-                                  ? i18n("%1 usage", windowName(provider.usageData.primary_window_minutes))
+                                  ? i18n("%1 usage", (provider.usageData.primary_label || windowName(provider.usageData.primary_window_minutes)))
                                   : ""
                             color: Kirigami.Theme.disabledTextColor
                             font.pixelSize: primaryGauge.height * 0.06
@@ -164,7 +161,7 @@ Item {
 
                     Column {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        visible: provider.usageData !== null
+                        visible: provider.usageData !== null && provider.usageData.primary_window_minutes > 0
                         spacing: 0
 
                         PlasmaComponents.Label {
@@ -186,16 +183,82 @@ Item {
             }
         }
 
+        Repeater {
+            model: provider.usageData ? provider.usageData.quota_groups || [] : []
+
+            ColumnLayout {
+                required property var modelData
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+
+                PlasmaComponents.Label {
+                    text: modelData.name
+                    font.bold: true
+                }
+                Repeater {
+                    model: modelData.buckets
+
+                    ColumnLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: 0
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            PlasmaComponents.Label {
+                                text: modelData.name
+                                Layout.fillWidth: true
+                                color: Kirigami.Theme.disabledTextColor
+                            }
+                            PlasmaComponents.Label {
+                                text: i18n("%1% left", modelData.remaining_percent)
+                                color: modelData.disabled ? Kirigami.Theme.disabledTextColor :
+                                       root.severityColor(modelData.used_percent >= 100 ? 2 : modelData.used_percent >= 80 ? 1 : 0)
+                            }
+                        }
+                        PlasmaComponents.Label {
+                            Layout.fillWidth: true
+                            text: modelData.disabled ? i18n("Inactive while weekly limit is exhausted") :
+                                  modelData.resets_at ? i18n("Resets in: %1", fmtTimeLeft(modelData.resets_at)) : ""
+                            visible: modelData.disabled || !!modelData.resets_at
+                            wrapMode: Text.Wrap
+                            color: Kirigami.Theme.disabledTextColor
+                            font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        }
+                    }
+                }
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            visible: provider.key === "gemini" && provider.usageData !== null
+                     && provider.usageData.credits_balance !== null
+                     && provider.usageData.credits_balance !== undefined
+
+            PlasmaComponents.Label {
+                text: i18n("AI credits:")
+                color: Kirigami.Theme.disabledTextColor
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
+            }
+            PlasmaComponents.Label {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignRight
+                text: provider.usageData ? fmtCredits(provider.usageData.credits_balance) : ""
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
+            }
+        }
+
         GridLayout {
             Layout.fillWidth: true
             columns: 2
             columnSpacing: Kirigami.Units.smallSpacing
             rowSpacing: Math.round(Kirigami.Units.smallSpacing * 0.5)
-            visible: provider.usageData !== null && provider.errorString === ""
+            visible: provider.usageData !== null && provider.errorString === "" && !provider.usageData.quota_groups
 
             PlasmaComponents.Label {
                 text: provider.usageData
-                      ? i18n("%1 usage:", windowName(provider.usageData.primary_window_minutes))
+                      ? i18n("%1 usage:", (provider.usageData.primary_label || windowName(provider.usageData.primary_window_minutes)))
                       : ""
                 color: Kirigami.Theme.disabledTextColor
                 font.pointSize: Kirigami.Theme.smallFont.pointSize
@@ -221,7 +284,7 @@ Item {
 
             PlasmaComponents.Label {
                 text: provider.usageData
-                      ? i18n("%1 resets in:", windowName(provider.usageData.primary_window_minutes))
+                      ? i18n("%1 resets in:", (provider.usageData.primary_label || windowName(provider.usageData.primary_window_minutes)))
                       : ""
                 color: Kirigami.Theme.disabledTextColor
                 font.pointSize: Kirigami.Theme.smallFont.pointSize
@@ -251,37 +314,43 @@ Item {
                 text: i18n("Credits:")
                 color: Kirigami.Theme.disabledTextColor
                 font.pointSize: Kirigami.Theme.smallFont.pointSize
-                visible: provider.usageData && provider.usageData.credits_balance !== undefined
+                visible: provider.key !== "gemini" && provider.usageData && provider.usageData.credits_balance !== undefined
             }
             PlasmaComponents.Label {
                 Layout.fillWidth: true
                 text: provider.usageData ? fmtCredits(provider.usageData.credits_balance) : ""
                 font.pointSize: Kirigami.Theme.smallFont.pointSize
-                visible: provider.usageData && provider.usageData.credits_balance !== undefined
+                visible: provider.key !== "gemini" && provider.usageData && provider.usageData.credits_balance !== undefined
             }
 
-            PlasmaComponents.Label {
-                text: extraLimit(0) ? i18n("%1 usage:", extraLimit(0).name) : ""
-                color: Kirigami.Theme.disabledTextColor
-                font.pointSize: Kirigami.Theme.smallFont.pointSize
-                visible: extraLimit(0) !== null
-            }
-            UsageBar {
-                visible: extraLimit(0) !== null
-                percent: extraLimit(0) ? extraLimit(0).used_percent : 0
-                barColor: Kirigami.Theme.positiveTextColor
-            }
+            Repeater {
+                model: provider.usageData ? provider.usageData.extra_limits || [] : []
 
-            PlasmaComponents.Label {
-                text: extraLimit(1) ? i18n("%1 usage:", extraLimit(1).name) : ""
-                color: Kirigami.Theme.disabledTextColor
-                font.pointSize: Kirigami.Theme.smallFont.pointSize
-                visible: extraLimit(1) !== null
-            }
-            UsageBar {
-                visible: extraLimit(1) !== null
-                percent: extraLimit(1) ? extraLimit(1).used_percent : 0
-                barColor: Kirigami.Theme.positiveTextColor
+                ColumnLayout {
+                    required property var modelData
+                    Layout.columnSpan: 2
+                    Layout.fillWidth: true
+                    spacing: 0
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        PlasmaComponents.Label {
+                            text: i18n("%1 usage:", modelData.name)
+                            color: Kirigami.Theme.disabledTextColor
+                            font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        }
+                        UsageBar {
+                            percent: modelData.used_percent
+                            barColor: Kirigami.Theme.positiveTextColor
+                        }
+                    }
+                    PlasmaComponents.Label {
+                        visible: !!modelData.resets_at
+                        text: i18n("Resets in: %1", fmtTimeLeft(modelData.resets_at))
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        color: Kirigami.Theme.disabledTextColor
+                    }
+                }
             }
 
             PlasmaComponents.Label {

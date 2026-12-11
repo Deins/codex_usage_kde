@@ -17,8 +17,20 @@
             <label>Show Claude usage</label>
             <default>false</default>
         </entry>
+        <entry name="showGemini" type="Bool">
+            <label>Show Gemini / Antigravity usage</label>
+            <default>false</default>
+        </entry>
+        <entry name="antigravityPort" type="Int">
+            <label>Antigravity local server port (0 = auto-detect)</label>
+            <default>0</default>
+        </entry>
+        <entry name="antigravityTokenPath" type="String">
+            <label>File containing the Antigravity CSRF token (empty = auto-detect)</label>
+            <default></default>
+        </entry>
         <entry name="compactLayout" type="Int">
-            <label>Panel layout when both are shown: 0 = side by side, 1 = nested rings</label>
+            <label>Panel layout when multiple providers are shown: 0 = side by side, 1 = nested rings</label>
             <default>0</default>
         </entry>
         <entry name="codexBinaryPath" type="String">
@@ -32,6 +44,10 @@
         <entry name="creditRate" type="Double">
             <label>Credits to currency conversion rate</label>
             <default>0.04</default>
+        </entry>
+        <entry name="antigravityCreditRate" type="Double">
+            <label>Antigravity AI credit to currency conversion rate (0 = no conversion)</label>
+            <default>0.011196</default>
         </entry>
         <entry name="currencySymbol" type="String">
             <label>Currency symbol to display</label>
