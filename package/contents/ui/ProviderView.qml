@@ -84,9 +84,9 @@ Item {
         if (raw === null || raw === undefined || raw === "") return "—"
         var val = parseFloat(raw)
         if (isNaN(val)) return "—"
-        var rate = parseFloat(provider.key === "gemini" ? plasmoid.configuration.antigravityCreditRate
-                                                        : plasmoid.configuration.creditRate) || 0
-        if (provider.key === "gemini" && rate <= 0) return val.toFixed(0)
+        var rate = parseFloat(provider.key === "antigravity" ? plasmoid.configuration.antigravityCreditRate
+                                                             : plasmoid.configuration.creditRate) || 0
+        if (provider.key === "antigravity" && rate <= 0) return val.toFixed(0)
         var converted = val * rate
         var sym = plasmoid.configuration.currencySymbol || "€"
         return i18n("%1  (~%2%3)", val.toFixed(0), sym, converted.toFixed(1))
@@ -232,7 +232,7 @@ Item {
 
         RowLayout {
             Layout.fillWidth: true
-            visible: provider.key === "gemini" && provider.usageData !== null
+            visible: provider.key === "antigravity" && provider.usageData !== null
                      && provider.usageData.credits_balance !== null
                      && provider.usageData.credits_balance !== undefined
 
@@ -314,13 +314,13 @@ Item {
                 text: i18n("Credits:")
                 color: Kirigami.Theme.disabledTextColor
                 font.pointSize: Kirigami.Theme.smallFont.pointSize
-                visible: provider.key !== "gemini" && provider.usageData && provider.usageData.credits_balance !== undefined
+                visible: provider.key !== "antigravity" && provider.usageData && provider.usageData.credits_balance !== undefined
             }
             PlasmaComponents.Label {
                 Layout.fillWidth: true
                 text: provider.usageData ? fmtCredits(provider.usageData.credits_balance) : ""
                 font.pointSize: Kirigami.Theme.smallFont.pointSize
-                visible: provider.key !== "gemini" && provider.usageData && provider.usageData.credits_balance !== undefined
+                visible: provider.key !== "antigravity" && provider.usageData && provider.usageData.credits_balance !== undefined
             }
 
             Repeater {

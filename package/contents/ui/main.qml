@@ -13,7 +13,7 @@ PlasmoidItem {
         id: codex
         key: "codex"
         title: i18n("Codex")
-        active: plasmoid.configuration.showCodex || (!plasmoid.configuration.showClaude && !plasmoid.configuration.showGemini)
+        active: plasmoid.configuration.showCodex || (!plasmoid.configuration.showClaude && !plasmoid.configuration.showAntigravity)
         command: root.codexCommand
         parser: root.codexUsageFromResponse
         onActiveChanged: if (active) root.refreshProvider(codex)
@@ -30,23 +30,28 @@ PlasmoidItem {
     }
 
     ProviderState {
-        id: gemini
-        key: "gemini"
-        title: i18n("Gemini / Antigravity")
-        active: plasmoid.configuration.showGemini
+        id: antigravity
+        key: "antigravity"
+        title: i18n("Antigravity")
+        active: plasmoid.configuration.showAntigravity
         command: {
-            var cmd = "python3 " + root.shellQuote(root.scriptPath("gemini_usage.py"))
+            var cmd = "python3 " + root.shellQuote(root.scriptPath("antigravity_usage.py"))
             var port = plasmoid.configuration.antigravityPort || 0
             var tokenPath = plasmoid.configuration.antigravityTokenPath || ""
+            var binaryPath = plasmoid.configuration.antigravityBinaryPath || ""
             if (port) cmd += " --port " + port
             if (tokenPath) cmd += " --token-file " + root.shellQuote(tokenPath)
+            if (binaryPath) cmd += " --binary " + root.shellQuote(binaryPath)
             return cmd
         }
-        parser: root.geminiUsageFromResponse
-        onActiveChanged: if (active) root.refreshProvider(gemini)
+        parser: r => root.antigravityUsageFromResponse(r, root.antigravityPrimarySource)
+        onActiveChanged: if (active) root.refreshProvider(antigravity)
     }
 
-    readonly property var providers: [codex, claude, gemini].filter(p => p.active)
+    readonly property int antigravityPrimarySource: plasmoid.configuration.antigravityPrimarySource
+    onAntigravityPrimarySourceChanged: if (antigravity.active && antigravity.usageData !== null) root.refreshProvider(antigravity)
+
+    readonly property var providers: [codex, claude, antigravity].filter(p => p.active)
     // Provider shown in the expanded view; switched by its tab bar.
     property string currentKey: providers[0].key
     readonly property var currentProvider: providers.find(p => p.key === currentKey) ?? providers[0]
@@ -60,7 +65,7 @@ PlasmoidItem {
     function providerSummary(p) {
         if (p.errorString !== "") return i18n("%1: error", p.title)
         if (!p.usageData) return i18n("%1: —", p.title)
-        if (p.key === "gemini") return i18n("%1: %2%", p.title, p.primaryUsed)
+        if (p.key === "antigravity") return i18n("%1: %2%", p.title, p.primaryUsed)
         return i18n("%1: %2% (weekly %3%)", p.title, p.primaryUsed, p.secondaryUsed)
     }
 
@@ -183,7 +188,10 @@ PlasmoidItem {
         }
     }
 
-    function geminiUsageFromResponse(response) {
+    function antigravityUsageFromResponse(response, primarySource) {
+        var sourceMode = primarySource || 0
+        var sourceMatches = name => sourceMode === 1 ? /gemini/i.test(name || "") :
+                                    sourceMode === 2 ? /claude|gpt/i.test(name || "") : true
         // AI credits are distinct from legacy prompt/flow credit counters.
         var tier = (response.userStatus || {}).userTier || {}
         var aiCredit = (tier.availableCredits || []).find(c => c.creditType === "GOOGLE_ONE_AI")
@@ -205,7 +213,9 @@ PlasmoidItem {
                     disabled: b.disabled || false
                 }))
             })).filter(g => g.buckets.length)
-            var buckets = [].concat.apply([], groups.map(g => g.buckets))
+            var selectedGroups = sourceMode ? groups.filter(g => sourceMatches(g.name)) : groups
+            var sourceGroups = selectedGroups.length ? selectedGroups : groups
+            var buckets = [].concat.apply([], sourceGroups.map(g => g.buckets))
             if (!buckets.length) throw new Error(i18n("No quota buckets were returned by Antigravity."))
             var active = buckets.filter(b => !b.disabled)
             var primary = (active.length ? active : buckets).reduce((a, b) => b.used_percent > a.used_percent ? b : a)
@@ -232,15 +242,17 @@ PlasmoidItem {
             used_percent: Math.max(0, Math.min(100, (1 - (m.quotaInfo.remainingFraction ?? 0)) * 100)),
             resets_at: isoToUnix(m.quotaInfo.resetTime)
         })).sort((a, b) => b.used_percent - a.used_percent)
+        var matchedLimits = sourceMode ? limits.filter(l => sourceMatches(l.name)) : limits
+        var primaryLimit = matchedLimits.length ? matchedLimits[0] : limits[0]
         return {
-            primary_used_percent: limits[0].used_percent,
-            primary_label: limits[0].name,
+            primary_used_percent: primaryLimit.used_percent,
+            primary_label: primaryLimit.name,
             primary_window_minutes: 0,
-            primary_resets_at: limits[0].resets_at,
+            primary_resets_at: primaryLimit.resets_at,
             secondary_window_minutes: 0,
             plan_type: status.userTier ? status.userTier.name || "" : "",
-            rate_limit_reached: limits[0].used_percent >= 100 ? "rate_limit_reached" : null,
-            extra_limits: limits.slice(1),
+            rate_limit_reached: primaryLimit.used_percent >= 100 ? "rate_limit_reached" : null,
+            extra_limits: limits.filter(l => l !== primaryLimit),
             credits_balance: credits
         }
     }
@@ -251,7 +263,7 @@ PlasmoidItem {
         connectedSources: []
 
         onNewData: (sourceName, data) => {
-            for (var p of [codex, claude, gemini]) {
+            for (var p of [codex, claude, antigravity]) {
                 if (p.command === sourceName) {
                     p.handleResult(data["exit code"], data["stdout"], data["stderr"])
                 }

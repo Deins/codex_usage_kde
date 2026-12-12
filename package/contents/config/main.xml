@@ -17,9 +17,17 @@
             <label>Show Claude usage</label>
             <default>false</default>
         </entry>
-        <entry name="showGemini" type="Bool">
-            <label>Show Gemini / Antigravity usage</label>
+        <entry name="showAntigravity" type="Bool">
+            <label>Show Antigravity usage</label>
             <default>false</default>
+        </entry>
+        <entry name="antigravityPrimarySource" type="Int">
+            <label>Antigravity main gauge source: 0 = all groups (highest usage), 1 = Gemini models, 2 = Claude &amp; GPT models</label>
+            <default>0</default>
+        </entry>
+        <entry name="antigravityBinaryPath" type="String">
+            <label>Path to the Antigravity CLI binary (empty = auto-detect)</label>
+            <default></default>
         </entry>
         <entry name="antigravityPort" type="Int">
             <label>Antigravity local server port (0 = auto-detect)</label>

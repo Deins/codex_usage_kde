@@ -1,6 +1,6 @@
 import QtQuick
 
-// Usage state of a single provider (Codex or Claude). Each provider's script
+// Usage state of a single provider (Codex, Claude, or Antigravity). Each provider's script
 // output is converted by `parser` into the same normalized shape:
 //   primary_*/secondary_* (used_percent, window_minutes, resets_at as unix
 //   seconds), plan_type, rate_limit_reached, and optional credits_balance,

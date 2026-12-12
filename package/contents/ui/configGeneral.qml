@@ -9,11 +9,13 @@ import org.kde.plasma.components as PlasmaComponents
 KCM.SimpleKCM {
     property alias cfg_refreshInterval: intervalSpin.value
     property alias cfg_showCodex: codexCheck.checked
-    property alias cfg_showGemini: geminiCheck.checked
+    property alias cfg_showAntigravity: antigravityCheck.checked
     property alias cfg_showClaude: claudeCheck.checked
     property alias cfg_compactLayout: layoutCombo.currentIndex
     property alias cfg_codexBinaryPath: codexPathField.text
     property alias cfg_claudeCredentialsPath: claudeCredentialsField.text
+    property alias cfg_antigravityPrimarySource: antigravitySourceCombo.currentIndex
+    property alias cfg_antigravityBinaryPath: antigravityBinaryField.text
     property alias cfg_antigravityPort: antigravityPortField.value
     property alias cfg_antigravityTokenPath: antigravityTokenField.text
     property alias cfg_creditRate: creditRateField.text
@@ -34,31 +36,31 @@ KCM.SimpleKCM {
             Kirigami.FormData.label: i18n("Show:")
             text: i18n("Codex")
             // At least one provider has to stay enabled.
-            enabled: claudeCheck.checked || geminiCheck.checked
+            enabled: claudeCheck.checked || antigravityCheck.checked
         }
 
         Controls.CheckBox {
             id: claudeCheck
             text: i18n("Claude")
-            enabled: codexCheck.checked || geminiCheck.checked
+            enabled: codexCheck.checked || antigravityCheck.checked
         }
 
         Controls.CheckBox {
-            id: geminiCheck
-            text: i18n("Gemini / Antigravity")
+            id: antigravityCheck
+            text: i18n("Antigravity")
             enabled: codexCheck.checked || claudeCheck.checked
         }
 
         Controls.ComboBox {
             id: layoutCombo
             Kirigami.FormData.label: i18n("Panel icon:")
-            enabled: Number(codexCheck.checked) + Number(claudeCheck.checked) + Number(geminiCheck.checked) > 1
+            enabled: Number(codexCheck.checked) + Number(claudeCheck.checked) + Number(antigravityCheck.checked) > 1
             model: [i18n("Side by side"), i18n("Nested rings")]
         }
 
         PlasmaComponents.Label {
             Kirigami.FormData.label: ""
-            text: i18n("How the panel icon shows enabled providers. Nested rings run from outer to inner in this order: Codex, Claude, Gemini / Antigravity. The center shows the highest usage.")
+            text: i18n("How the panel icon shows enabled providers. Nested rings run from outer to inner in this order: Codex, Claude, Antigravity. The center shows the highest usage.")
             font.pointSize: Kirigami.Theme.smallFont.pointSize
             color: Kirigami.Theme.disabledTextColor
             wrapMode: Text.Wrap
@@ -102,8 +104,27 @@ KCM.SimpleKCM {
 
         PlasmaComponents.Label {
             Kirigami.FormData.label: i18n("Antigravity:")
-            text: i18n("Open the Antigravity application and sign in. Its running quota service is detected automatically, including installations outside PATH. Current versions publish connection details in ~/.gemini/antigravity/daemon.")
+            text: i18n("Detected automatically from a running Antigravity daemon (~/.gemini/antigravity/daemon) or by running the Antigravity CLI (including Zed's antigravity-acp binary).")
             font.pointSize: Kirigami.Theme.smallFont.pointSize
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+        }
+
+        Controls.ComboBox {
+            id: antigravitySourceCombo
+            Kirigami.FormData.label: i18n("Antigravity main gauge:")
+            model: [
+                i18n("All groups (highest usage)"),
+                i18n("Gemini models"),
+                i18n("Claude & GPT models")
+            ]
+        }
+
+        PlasmaComponents.Label {
+            Kirigami.FormData.label: ""
+            text: i18n("Which Antigravity quota group drives the panel and popup gauge. All groups are still listed in the popup.")
+            font.pointSize: Kirigami.Theme.smallFont.pointSize
+            color: Kirigami.Theme.disabledTextColor
             wrapMode: Text.Wrap
             Layout.fillWidth: true
         }
@@ -111,13 +132,21 @@ KCM.SimpleKCM {
         Controls.CheckBox {
             id: manualAntigravityCheck
             text: i18n("Override Antigravity connection (advanced)")
-            checked: antigravityPortField.value !== 0 || antigravityTokenField.text !== ""
+            checked: antigravityBinaryField.text !== "" || antigravityPortField.value !== 0 || antigravityTokenField.text !== ""
             onToggled: {
                 if (!checked) {
+                    antigravityBinaryField.text = ""
                     antigravityPortField.value = 0
                     antigravityTokenField.text = ""
                 }
             }
+        }
+
+        PlasmaComponents.TextField {
+            id: antigravityBinaryField
+            visible: manualAntigravityCheck.checked
+            Kirigami.FormData.label: i18n("Antigravity CLI path:")
+            placeholderText: i18n("auto-detect (leave empty)")
         }
 
         PlasmaComponents.SpinBox {
@@ -138,7 +167,7 @@ KCM.SimpleKCM {
         PlasmaComponents.Label {
             Kirigami.FormData.label: ""
             visible: manualAntigravityCheck.checked
-            text: i18n("Use 0 for automatic port detection. To connect manually, enter the local language server's listening port and a file containing its --csrf_token value. The server must be running on this computer. Port and token can change when Antigravity restarts.")
+            text: i18n("Leave all fields empty / 0 for automatic detection. Set the CLI path to override the antigravity/agy executable used for fallback queries, or set port and token file to connect manually to a local language server.")
             font.pointSize: Kirigami.Theme.smallFont.pointSize
             color: Kirigami.Theme.disabledTextColor
             wrapMode: Text.Wrap

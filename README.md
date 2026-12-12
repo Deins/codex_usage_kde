@@ -72,7 +72,7 @@ plasmawindowed com.github.codex.usage
 Right-click the widget and select **Configure** to change:
 
 - **Refresh interval** — how often to poll for usage data (default: 300 seconds / 5 minutes)
-- **Show** — enable Codex, Claude, and/or Gemini / Antigravity (Claude and Gemini are disabled by default)
+- **Show** — enable Codex, Claude, and/or Antigravity (Claude and Antigravity are disabled by default)
 - **Panel icon** — with both enabled: two gauges side by side, or nested rings in a single icon
   (the center then shows the higher of the two)
 - **Claude credentials** — path to Claude Code's `.credentials.json` (default: empty = `~/.claude/.credentials.json`)
@@ -152,7 +152,8 @@ package/
     │   ├── codex_usage.bash              # Fetches usage from codex app-server
     │   ├── codex_usage_mock.bash         # Mock data for offline testing
     │   ├── claude_usage.bash             # Fetches usage from the Claude OAuth usage API
-    │   └── claude_usage_mock.bash        # Mock data for offline testing
+    │   ├── claude_usage_mock.bash        # Mock data for offline testing
+    │   └── antigravity_usage.py          # Fetches usage from Antigravity daemon or CLI
     └── ui/
         ├── main.qml                      # Main widget (data fetching, parsing)
         ├── ProviderState.qml             # Per-provider usage state
@@ -213,48 +214,56 @@ systemctl --user restart plasma-plasmashell
 
 MIT
 
-### Gemini / Antigravity
+### Antigravity
 
-Enable **Gemini / Antigravity** in settings to show quota from a running, signed-in
-Antigravity IDE on Linux. Requires `python3` (standard library only). The widget
-finds the local language server through `/proc` and requests `GetUserStatus` on
-loopback using its CSRF token. No Google credentials file or API key is needed.
-Antigravity must remain running; otherwise the provider displays an error.
+Enable **Antigravity** in settings to show quota from a signed-in Antigravity
+installation on Linux. Requires `python3` (standard library only). No Google API
+key is needed.
 
-The gauge shows the highest usage among active quota buckets. The popup uses
-Antigravity’s quota summary to show shared Gemini and Claude/GPT groups, each
-with weekly and 5-hour remaining percentages and reset times. Disabled buckets
+Discovery order:
+
+1. **Local daemon / language server** — checks `~/.gemini/antigravity/daemon/*.json`,
+   `~/.gemini/antigravity-cli/daemon/*.json`, and legacy `/proc` `language_server`
+   processes with `--csrf_token`, then queries `RetrieveUserQuotaSummary` and
+   `GetUserStatus` over loopback (`127.0.0.1`). When the Antigravity desktop app
+   is running, this also retrieves your **AI credits** balance and plan tier.
+2. **Antigravity CLI fallback (`usage --json` + `/credits`)** — if no daemon registry or
+   language server is detected (for example, when Antigravity is only launched as
+   an external agent from Zed, or when no editor is open), the script locates the
+   `antigravity` / `agy` CLI binary (from `PATH`, a running `antigravity acp`
+   process, or Zed's `~/.local/share/zed/external_agents/registry/antigravity-acp/`)
+   and runs `antigravity usage --json` and `antigravity -p /credits --output-format json`.
+
+The gauge shows the highest usage among active quota buckets (configurable under
+**Antigravity main gauge**: all groups, **Gemini models**, or **Claude & GPT
+models**). The popup always lists all quota groups — shared Gemini and Claude/GPT
+groups, each with weekly and 5-hour remaining percentages and reset times. Disabled buckets
 are marked inactive and do not drive the gauge. Effort variants share group
 quotas and are not listed as separate allowances. Older servers without the
 summary RPC fall back to per-model quota data.
-This uses an unofficial local API which may change between Antigravity releases.
+The local daemon RPC uses an unofficial API which may change between Antigravity releases.
 See the [local API notes](https://github.com/hiroomi0910/Model-usage-display).
 
-If automatic detection fails, set **Antigravity server port** and **Antigravity
-CSRF token file** in widget settings. The port is the language server's listening
-port, not its `--extension_server_port`. Save the current `--csrf_token` value as
-plain text in a file readable only by you, and enter that file's path. A leading
-`~` in the path is supported. Requests stay on `127.0.0.1`; both HTTPS and HTTP
-are tried. Leave the port at `0` and the file empty to use automatic detection.
-Restart Plasma after updating the widget to load the new settings fields:
+If automatic detection fails, enable **Override Antigravity connection (advanced)**
+in widget settings to configure:
+
+- **Antigravity CLI path** — explicit path to the `antigravity` / `agy` CLI binary
+  (a leading `~` is supported)
+- **Antigravity server port** and **Antigravity CSRF token file** — manual
+  loopback RPC override (`127.0.0.1`, trying HTTPS then HTTP; port is the
+  language server's listening port, not `--extension_server_port`)
+
+Restart Plasma after updating the widget to load new settings fields:
 
 ```bash
 systemctl --user restart plasma-plasmashell
 ```
 
-The normal setup needs no port or token file: open the Antigravity application,
-sign in, and refresh the widget. An installation under `~/tools/Antigravity`
-is detected through the running executable path; the directory alone does not
-provide quota data. Manual connection fields are under **Override Antigravity
-connection (advanced)**. This provider currently supports the Antigravity IDE's
-local quota service. Current Antigravity versions are discovered through
-`~/.gemini/antigravity/daemon/*.json` (with the CLI daemon directory and legacy
-process flags also checked). Antigravity running in Zed may use a different local
-interface; a running desktop app provides the quota service verified here.
-
 Antigravity's **AI credits** balance is read from the current Google One AI credit
-field, separately from legacy prompt/flow counters. Set **Antigravity credit
-rate** to your purchase price divided by the number of credits to show an
-approximate currency value. It uses the shared **Currency symbol** and a separate
-rate from Codex. The default rate is `0.011196` (€27.99 / 2,500 credits). Set it to `0` to display credits without conversion.
-If the credit balance is unavailable, the quota groups still display.
+field (`GetUserStatus` on the local daemon, or `/credits` via the CLI fallback),
+separately from legacy prompt/flow counters. Set **Antigravity credit rate** to
+your purchase price divided by the number of credits to show an approximate
+currency value. It uses the shared **Currency symbol** and a separate rate from
+Codex. The default rate is `0.011196` (€27.99 / 2,500 credits). Set it to `0` to
+display credits without conversion. If the credit balance is unavailable, the
+quota groups still display.

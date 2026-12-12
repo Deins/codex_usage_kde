@@ -7,11 +7,11 @@
             }
         ],
         "Category": "System Information",
-        "Description": "Shows OpenAI Codex and Claude rate-limit usage as circular gauges",
+        "Description": "Shows OpenAI Codex, Claude, and Antigravity rate-limit usage as circular gauges",
         "Icon": "view-statistics",
         "Id": "com.github.codex.usage",
         "License": "MIT",
-        "Name": "Codex & Claude Usage",
+        "Name": "AI Usage (Codex, Claude & Antigravity)",
         "Version": "0.1.0",
         "Website": "https://github.com/dee/codex_usage_kde"
     },
